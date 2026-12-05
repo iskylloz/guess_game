@@ -86,6 +86,11 @@ App.pages.settings = {
                 DOM.create('h2', { className: 'settings-section-title', textContent: 'Audio' }),
                 ...this._createVolumeSliders()
             ]),
+            // Updates section
+            DOM.create('div', { className: 'settings-section' }, [
+                DOM.create('h2', { className: 'settings-section-title', textContent: 'Mises à jour' }),
+                this._createUpdateRow()
+            ]),
             // Diagnostics section
             DOM.create('div', { className: 'settings-section' }, [
                 DOM.create('h2', { className: 'settings-section-title', textContent: 'Diagnostic' }),
@@ -93,6 +98,27 @@ App.pages.settings = {
                 this._createDiagnosticsFolderRow()
             ])
         ]);
+    },
+
+    _createUpdateRow() {
+        const row = DOM.create('div', { className: 'settings-toggle' });
+        const desc = DOM.create('span', { className: 'toggle-desc', textContent: 'Version actuelle : …' });
+        API.get('/api/version').then(v => { desc.textContent = `Version actuelle : v${v.version}`; }).catch(() => {});
+        row.appendChild(DOM.create('div', { className: 'toggle-info' }, [
+            DOM.create('span', { className: 'toggle-label', textContent: '🔄 Rechercher une mise à jour' }),
+            desc
+        ]));
+        const btn = DOM.create('button', {
+            className: 'btn btn-outline btn-sm',
+            textContent: 'Rechercher',
+            onClick: async (e) => {
+                e.stopPropagation();
+                btn.disabled = true;
+                try { await Updater.checkNow(); } finally { btn.disabled = false; }
+            }
+        });
+        row.appendChild(btn);
+        return row;
     },
 
     _createDiagnosticsToggle() {

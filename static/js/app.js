@@ -82,18 +82,7 @@ const App = {
     },
 
     _checkForUpdate() {
-        setTimeout(async () => {
-            try {
-                const info = await API.get('/api/update-check');
-                if (info && info.available) {
-                    DOM.toast(
-                        `Nouvelle version v${info.latest} disponible !`,
-                        'info', 0,
-                        { label: 'Télécharger', onClick: () => window.open(info.url) }
-                    );
-                }
-            } catch (_) {}
-        }, 3000);
+        setTimeout(() => Updater.checkOnStartup(), 3000);
     },
 
     _createSettingsButton() {
@@ -142,6 +131,9 @@ const App = {
         } else {
             location.hash = '#/home';
         }
+
+        // An update notice held back during a game shows once the player leaves it
+        Updater.maybeShowNotice();
     },
 
     navigate(hash) {

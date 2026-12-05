@@ -1,5 +1,12 @@
 import sys
 import os
+
+# Auto-update apply mode: this exe was launched from the staging folder to replace
+# the installed copy. Must run before Qt/pywebview are imported (no window).
+if __name__ == '__main__' and len(sys.argv) >= 4 and sys.argv[1] == '--apply-update':
+    from app.updater import apply_update
+    sys.exit(apply_update(sys.argv[2], int(sys.argv[3])))
+
 import json
 import threading
 import webview
@@ -71,12 +78,18 @@ if __name__ == '__main__':
         with open(settings_path, 'w', encoding='utf-8') as f:
             json.dump(settings, f, ensure_ascii=False, indent=2)
 
+    # First start after an auto-update: remember it for the UI, clean up leftovers
+    if getattr(sys, 'frozen', False):
+        from app.updater import cleanup_after_update
+        app.config['UPDATE_RESULT'] = cleanup_after_update()
+
     # Check for updates in background
     def _check_update():
         from app.updater import check_for_update
         result = check_for_update(VERSION)
-        if result and result.get('available'):
+        if result:
             app.config['UPDATE_INFO'] = result
+        app.config['UPDATE_CHECKED'] = True
 
     threading.Thread(target=_check_update, daemon=True).start()
 

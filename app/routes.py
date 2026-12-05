@@ -77,10 +77,91 @@ def get_version():
 
 @bp.route('/api/update-check')
 def check_update():
-    info = current_app.config.get('UPDATE_INFO')
-    if info:
-        return jsonify(info)
-    return jsonify({'available': False})
+    """Latest-release info. ?refresh=1 (or startup check not done yet) re-queries GitHub."""
+    from version import VERSION
+    from app.updater import check_for_update, is_frozen
+    if request.args.get('refresh') or not current_app.config.get('UPDATE_CHECKED'):
+        result = check_for_update(VERSION)
+        if result:
+            current_app.config['UPDATE_INFO'] = result
+        current_app.config['UPDATE_CHECKED'] = True
+        if result is None and request.args.get('refresh'):
+            return jsonify({'available': False, 'error': 'GitHub injoignable', 'current': VERSION})
+    info = dict(current_app.config.get('UPDATE_INFO') or {'available': False})
+    info['current'] = VERSION
+    info['frozen'] = is_frozen()
+    info['update_result'] = current_app.config.pop('UPDATE_RESULT', None)
+    return jsonify(info)
+
+
+# --- Auto-update (download → stage → apply on restart) ---
+
+_update_jobs = {}
+
+
+@bp.route('/api/update/install', methods=['POST'])
+def update_install():
+    """Start downloading + staging the latest release. Returns job_id."""
+    from app.updater import download_and_stage, log
+    info = current_app.config.get('UPDATE_INFO') or {}
+    if not info.get('available') or not info.get('can_install'):
+        return jsonify({'error': 'Aucune mise à jour installable automatiquement'}), 400
+
+    job_id = str(uuid.uuid4())[:8]
+    _update_jobs[job_id] = {
+        'status': 'running', 'step': 'Initialisation…', 'progress': 0,
+        'processed': 0, 'total': 0, 'result': None, 'error': None,
+    }
+
+    def run():
+        job = _update_jobs[job_id]
+        try:
+            download_and_stage(info, job)
+            job['result'] = {'version': info['latest']}
+            job['status'] = 'done'
+        except Exception as e:
+            log(f"download/stage FAILED: {e!r}")
+            job['status'] = 'error'
+            job['error'] = str(e)
+
+    threading.Thread(target=run, daemon=True).start()
+    return jsonify({'job_id': job_id})
+
+
+@bp.route('/api/update/progress/<job_id>')
+def update_progress(job_id):
+    job = _update_jobs.get(job_id)
+    if not job:
+        return jsonify({'error': 'Job introuvable'}), 404
+    return jsonify({k: v for k, v in job.items() if k != 'staged_dir'})
+
+
+@bp.route('/api/update/apply', methods=['POST'])
+def update_apply():
+    """Hand over to the staged exe, then close the app so its files can be replaced."""
+    from app.updater import launch_applier
+    data = request.get_json(silent=True) or {}
+    job = _update_jobs.get(data.get('job_id', ''))
+    if not job or job.get('status') != 'done' or not job.get('staged_dir'):
+        return jsonify({'error': 'Mise à jour non prête'}), 400
+    try:
+        launch_applier(job['staged_dir'])
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+    def close_soon():
+        import time
+        import webview
+        time.sleep(0.5)  # let this response reach the page first
+        for window in list(webview.windows):
+            window.destroy()
+        # The applier waits for this process to exit before replacing files. If anything
+        # keeps it alive (e.g. an extra Qt window), exit hard: all data is already on disk.
+        time.sleep(3)
+        os._exit(0)
+
+    threading.Thread(target=close_soon, daemon=True).start()
+    return jsonify({'ok': True})
 
 
 # --- Media serving ---
