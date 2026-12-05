@@ -85,8 +85,53 @@ App.pages.settings = {
             DOM.create('div', { className: 'settings-section' }, [
                 DOM.create('h2', { className: 'settings-section-title', textContent: 'Audio' }),
                 ...this._createVolumeSliders()
+            ]),
+            // Diagnostics section
+            DOM.create('div', { className: 'settings-section' }, [
+                DOM.create('h2', { className: 'settings-section-title', textContent: 'Diagnostic' }),
+                this._createDiagnosticsToggle(),
+                this._createDiagnosticsFolderRow()
             ])
         ]);
+    },
+
+    _createDiagnosticsToggle() {
+        const row = DOM.create('div', { className: 'settings-toggle' });
+        const info = DOM.create('div', { className: 'toggle-info' }, [
+            DOM.create('span', { className: 'toggle-label', textContent: '🩺 Diagnostic des ralentissements' }),
+            DOM.create('span', { className: 'toggle-desc', textContent: 'Enregistre les blocages dans diag.log (à activer seulement pour un test)' })
+        ]);
+        const switchEl = DOM.create('div', {
+            className: 'toggle-switch' + (this._settings.diagnostics ? ' active' : '')
+        });
+        row.addEventListener('click', async () => {
+            this._settings.diagnostics = !this._settings.diagnostics;
+            switchEl.classList.toggle('active', this._settings.diagnostics);
+            if (this._settings.diagnostics) Diag.start(); else Diag.stop();
+            await this._saveSettings();
+            DOM.toast(this._settings.diagnostics ? 'Diagnostic activé' : 'Diagnostic désactivé', 'success');
+        });
+        row.appendChild(info);
+        row.appendChild(switchEl);
+        return row;
+    },
+
+    _createDiagnosticsFolderRow() {
+        const row = DOM.create('div', { className: 'settings-toggle' });
+        row.appendChild(DOM.create('div', { className: 'toggle-info' }, [
+            DOM.create('span', { className: 'toggle-label', textContent: '📂 Journal de diagnostic' }),
+            DOM.create('span', { className: 'toggle-desc', textContent: 'Ouvre le dossier contenant diag.log' })
+        ]));
+        row.appendChild(DOM.create('button', {
+            className: 'btn btn-outline btn-sm',
+            textContent: 'Ouvrir',
+            onClick: async (e) => {
+                e.stopPropagation();
+                try { await API.post('/api/diag/open-folder', {}); }
+                catch (err) { DOM.toast(`Erreur : ${err.message}`, 'error'); }
+            }
+        }));
+        return row;
     },
 
     async _saveSettings() {

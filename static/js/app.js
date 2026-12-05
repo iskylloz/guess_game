@@ -75,6 +75,7 @@ const App = {
                     Media.setVolume(val, ch);
                 }
             }
+            if (settings.diagnostics) Diag.start();
         } catch (e) {
             // Fallback to localStorage values (already loaded by Media)
         }

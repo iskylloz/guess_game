@@ -798,6 +798,7 @@ def _do_optimize(job_id, db_path, media_path):
 
 _SETTINGS_DEFAULTS = {
     'fullscreen': True,
+    'diagnostics': False,
     'volumes': {
         'master': 1,
         'notifications': 1,
@@ -855,6 +856,48 @@ def update_settings():
             current[k] = v
     _save_settings(current)
     return jsonify(current)
+
+
+# --- Diagnostics (opt-in freeze logger, see static/js/utils/diag.js) ---
+
+DIAG_MAX_BYTES = 5 * 1024 * 1024
+_diag_lock = threading.Lock()
+
+
+def _diag_path():
+    return os.path.join(current_app.config['DATA_PATH'], 'diag.log')
+
+
+@bp.route('/api/diag', methods=['POST'])
+def diag_append():
+    data = request.get_json(silent=True) or {}
+    events = data.get('events', [])
+    if not isinstance(events, list) or not events:
+        return jsonify({'ok': True, 'written': 0})
+    path = _diag_path()
+    with _diag_lock:
+        if os.path.exists(path) and os.path.getsize(path) > DIAG_MAX_BYTES:
+            os.replace(path, path + '.1')
+        with open(path, 'a', encoding='utf-8') as f:
+            for ev in events[:1000]:
+                if isinstance(ev, dict):
+                    f.write(json.dumps(ev, ensure_ascii=False) + '\n')
+    return jsonify({'ok': True, 'written': len(events)})
+
+
+@bp.route('/api/diag/ping')
+def diag_ping():
+    return jsonify({'ok': True})
+
+
+@bp.route('/api/diag/open-folder', methods=['POST'])
+def diag_open_folder():
+    folder = current_app.config['DATA_PATH']
+    try:
+        os.startfile(folder)  # Windows only
+        return jsonify({'ok': True, 'path': folder})
+    except (AttributeError, OSError) as e:
+        return jsonify({'error': f'{e} ({folder})'}), 500
 
 
 # --- Fullscreen toggle ---
